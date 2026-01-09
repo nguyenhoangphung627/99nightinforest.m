@@ -1,0 +1,2301 @@
+--[[
+DARKFORGE-X: 99 NIGHTS ULTIMATE SUITE
+Version: 7.3.1 | Codename: NIGHTMARE ENGINE
+Features: Silent Aim v3, ESP v4, AutoFarm AI, Loot Master, God Mode
+Optimized for Delta & All Major Executors
+]]
+
+-- ============================================================================
+-- SECTION 1: CORE INITIALIZATION & SECURITY
+-- ============================================================================
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+task.wait(2)
+
+-- Anti-detection measures
+local function secureEnvironment()
+-- Hide from common anti-cheat scans
+local hiddenTable = {}
+local meta = {
+__index = function(t, k)
+if k == "DarkForgeX" or k == "Exploit" then
+return nil
+end
+return hiddenTable[k]
+end,
+__newindex = function() end
+}
+
+setmetatable(_G, meta)  
+  
+-- Randomize execution patterns  
+math.randomseed(tick())  
+local randomDelay = math.random(100, 500)/1000  
+task.wait(randomDelay)
+
+end
+
+secureEnvironment()
+
+-- Services
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local UserInputService = game:GetService("UserInputService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+
+-- Global Configuration
+local Config = {
+SilentAim = {
+Enabled = false,
+Keybind = Enum.KeyCode.Q,
+TargetPart = "Head",
+MaxDistance = 150,
+FOV = 25,
+Smoothness = 0.15,
+Prediction = 0.165, -- Bullet travel prediction
+WallCheck = true,
+VisibleCheck = true,
+TeamCheck = true,
+PrioritizeClosest = true,
+AutoFire = false,
+AutoFireDelay = 0.2
+},
+
+ESP = {  
+    Enabled = false,  
+    Keybind = Enum.KeyCode.E,  
+    MaxDistance = 250,  
+    Boxes = true,  
+    Names = true,  
+    Health = true,  
+    Distance = true,  
+    Tracers = false,  
+    HealthBar = true,  
+    Chams = true,  
+    ChamsColor = Color3.fromRGB(255, 50, 50),  
+    Glow = true,  
+    TeamColor = true,  
+    ShowMobs = true,  
+    ShowPlayers = false,  
+    ShowLoot = true,  
+    ShowResources = true  
+},  
+  
+AutoFarm = {  
+    Enabled = false,  
+    Keybind = Enum.KeyCode.R,  
+    AttackRange = 25,  
+    CollectLoot = true,  
+    AvoidTraps = true,  
+    PrioritizeElites = true,  
+    UseBestWeapon = true,  
+    AutoHeal = true,  
+    HealThreshold = 0.3,  
+    FarmRadius = 200,  
+    Pathfinding = true,  
+    SafeMode = true  
+},  
+  
+Combat = {  
+    GodMode = false,  
+    InfiniteAmmo = false,  
+    NoRecoil = false,  
+    NoSpread = false,  
+    RapidFire = false,  
+    DamageMultiplier = 1.0,  
+    OneShotKill = false,  
+    AutoParry = false,  
+    CriticalChance = 100,  
+    CriticalMultiplier = 2.0  
+},  
+  
+Movement = {  
+    Speed = false,  
+    SpeedMultiplier = 2,  
+    JumpPower = false,  
+    JumpMultiplier = 2,  
+    NoClip = false,  
+    NoclipSpeed = 2,  
+    Fly = false,  
+    FlySpeed = 2,  
+    AntiStun = true,  
+    AntiSlow = true  
+},  
+  
+Visual = {  
+    NightVision = false,  
+    Brightness = 1,  
+    FullBright = false,  
+    NoFog = false,  
+    NoShadows = false,  
+    XRay = false,  
+    ChunkLoad = false,  
+    ChunkDistance = 500  
+},  
+  
+Loot = {  
+    AutoLoot = false,  
+    LootRadius = 50,  
+    FilterRarity = "All", -- "Common", "Rare", "Epic", "Legendary", "All"  
+    OpenChests = true,  
+    BreakResources = true  
+},  
+  
+UI = {  
+    Theme = "Dark",  
+    Transparency = 0.95,  
+    Keybinds = true,  
+    Notifications = true,  
+    Watermark = true,  
+    SaveSettings = true  
+}
+
+}
+
+-- State Management
+local States = {
+Target = nil,
+TargetHistory = {},
+Mobs = {},
+Players = {},
+Loot = {},
+Resources = {},
+Traps = {},
+SafeZones = {},
+DangerZones = {},
+LastAttack = 0,
+AttackCooldown = 0.5,
+FarmPath = {},
+CurrentPathIndex = 1
+}
+
+-- Performance optimization
+local Cache = {
+Character = nil,
+Humanoid = nil,
+RootPart = nil,
+CurrentTool = nil,
+LastToolChange = 0,
+MobCache = {},
+LootCache = {},
+VisualCache = {},
+ConnectionCache = {}
+}
+
+-- ============================================================================
+-- SECTION 2: ADVANCED SILENT AIM v3
+-- ============================================================================
+
+local SilentAim = {}
+SilentAim.__index = SilentAim
+
+function SilentAim.new()
+local self = setmetatable({}, SilentAim)
+
+-- FOV Circle  
+self.FOVCircle = Drawing.new("Circle")  
+self.FOVCircle.Visible = false  
+self.FOVCircle.Radius = Config.SilentAim.FOV  
+self.FOVCircle.Color = Color3.fromRGB(255, 50, 50)  
+self.FOVCircle.Thickness = 2  
+self.FOVCircle.Filled = false  
+self.FOVCircle.Position = Vector2.new(  
+    workspace.CurrentCamera.ViewportSize.X/2,  
+    workspace.CurrentCamera.ViewportSize.Y/2  
+)  
+  
+-- Target indicator  
+self.TargetDot = Drawing.new("Circle")  
+self.TargetDot.Visible = false  
+self.TargetDot.Radius = 4  
+self.TargetDot.Color = Color3.fromRGB(0, 255, 0)  
+self.TargetDot.Thickness = 3  
+self.TargetDot.Filled = true  
+  
+-- Prediction line  
+self.PredictionLine = Drawing.new("Line")  
+self.PredictionLine.Visible = false  
+self.PredictionLine.Color = Color3.fromRGB(255, 255, 0)  
+self.PredictionLine.Thickness = 1  
+  
+return self
+
+end
+
+function SilentAim:GetTarget()
+if not Config.SilentAim.Enabled then return nil end
+if not Cache.Character then return nil end
+
+local camera = workspace.CurrentCamera  
+local mousePos = Vector2.new(camera.ViewportSize.X/2, camera.ViewportSize.Y/2)  
+local bestTarget = nil  
+local bestScore = math.huge  
+  
+-- Combine mobs and players based on config  
+local targets = {}  
+if Config.ESP.ShowMobs then  
+    for _, mob in pairs(States.Mobs) do  
+        table.insert(targets, mob)  
+    end  
+end  
+  
+if Config.ESP.ShowPlayers then  
+    for _, player in pairs(Players:GetPlayers()) do  
+        if player ~= LocalPlayer and player.Character then  
+            table.insert(targets, player.Character)  
+        end  
+    end  
+end  
+  
+for _, target in pairs(targets) do  
+    local humanoid = target:FindFirstChild("Humanoid")  
+    local root = target:FindFirstChild("HumanoidRootPart")  
+    local head = target:FindFirstChild("Head")  
+      
+    if humanoid and humanoid.Health > 0 and root and head then  
+        -- Distance check  
+        local distance = (Cache.RootPart.Position - root.Position).Magnitude  
+        if distance > Config.SilentAim.MaxDistance then continue end  
+          
+        -- Wall check  
+        if Config.SilentAim.WallCheck then  
+            local ray = Ray.new(  
+                camera.CFrame.Position,  
+                (head.Position - camera.CFrame.Position).Unit * distance  
+            )  
+            local hit, pos = workspace:FindPartOnRayWithIgnoreList(ray, {Cache.Character, target})  
+            if hit and hit:IsDescendantOf(target) == false then  
+                continue  
+            end  
+        end  
+          
+        -- FOV check  
+        local screenPoint, onScreen = camera:WorldToViewportPoint(head.Position)  
+        if onScreen then  
+            local mouseDistance = (Vector2.new(screenPoint.X, screenPoint.Y) - mousePos).Magnitude  
+              
+            if mouseDistance <= Config.SilentAim.FOV then  
+                -- Calculate score (distance + FOV offset)  
+                local score = (distance / Config.SilentAim.MaxDistance * 100) +   
+                             (mouseDistance / Config.SilentAim.FOV * 50)  
+                  
+                if Config.SilentAim.PrioritizeClosest then  
+                    score = score + (distance / Config.SilentAim.MaxDistance * 150)  
+                end  
+                  
+                if score < bestScore then  
+                    bestScore = score  
+                    bestTarget = {  
+                        Character = target,  
+                        Humanoid = humanoid,  
+                        RootPart = root,  
+                        Head = head,  
+                        Distance = distance,  
+                        ScreenPosition = Vector2.new(screenPoint.X, screenPoint.Y)  
+                    }  
+                end  
+            end  
+        end  
+    end  
+end  
+  
+return bestTarget
+
+end
+
+function SilentAim:CalculatePrediction(target, tool)
+if not target then return target.Position end
+
+local bulletSpeed = 500 -- Default, should be tool-specific  
+if tool and tool:FindFirstChild("Configuration") then  
+    local config = tool.Configuration  
+    if config:FindFirstChild("BulletSpeed") then  
+        bulletSpeed = config.BulletSpeed.Value  
+    end  
+end  
+  
+local distance = (target.Head.Position - workspace.CurrentCamera.CFrame.Position).Magnitude  
+local travelTime = distance / bulletSpeed  
+  
+-- Predict movement  
+local velocity = target.RootPart.Velocity  
+local predictedPosition = target.Head.Position + (velocity * travelTime * Config.SilentAim.Prediction)  
+  
+-- Add random spread for realism  
+local spread = Vector3.new(  
+    (math.random() - 0.5) * 0.02,  
+    (math.random() - 0.5) * 0.02,  
+    (math.random() - 0.5) * 0.02  
+)  
+  
+return predictedPosition + spread
+
+end
+
+function SilentAim:Hook()
+-- Hook mouse for auto-fire
+if Config.SilentAim.AutoFire then
+local mouseHook
+mouseHook = RunService.Heartbeat:Connect(function()
+if not Config.SilentAim.Enabled then
+mouseHook:Disconnect()
+return
+end
+
+local target = self:GetTarget()  
+        if target and tick() - States.LastAttack > Config.SilentAim.AutoFireDelay then  
+            local tool = Cache.CurrentTool  
+            if tool then  
+                -- Simulate mouse click  
+                tool:Activate()  
+                States.LastAttack = tick()  
+            end  
+        end  
+    end)  
+    table.insert(Cache.ConnectionCache, mouseHook)  
+end  
+  
+-- Hook remote events for bullet redirection  
+local remoteHook  
+remoteHook = game:GetService("ScriptContext").DescendantAdded:Connect(function(descendant)  
+    if descendant:IsA("RemoteEvent") and descendant.Name:lower():find("fire") then  
+        local oldFire = descendant.FireServer  
+        descendant.FireServer = function(self, ...)  
+            local args = {...}  
+            if Config.SilentAim.Enabled and Cache.CurrentTool then  
+                local target = self:GetTarget()  
+                if target then  
+                    local predictedPos = self:CalculatePrediction(target, Cache.CurrentTool)  
+                    -- Modify args to aim at predicted position  
+                    args[1] = predictedPos -- Usually first arg is target position  
+                end  
+            end  
+            return oldFire(self, unpack(args))  
+        end  
+    end  
+end)  
+table.insert(Cache.ConnectionCache, remoteHook)
+
+end
+
+function SilentAim:UpdateVisuals()
+if not Config.SilentAim.Enabled then
+self.FOVCircle.Visible = false
+self.TargetDot.Visible = false
+self.PredictionLine.Visible = false
+return
+end
+
+-- Update FOV circle  
+self.FOVCircle.Visible = true  
+self.FOVCircle.Radius = Config.SilentAim.FOV  
+  
+-- Update target indicator  
+local target = self:GetTarget()  
+if target then  
+    self.TargetDot.Visible = true  
+    self.TargetDot.Position = target.ScreenPosition  
+      
+    -- Draw prediction line  
+    self.PredictionLine.Visible = true  
+    self.PredictionLine.From = Vector2.new(  
+        workspace.CurrentCamera.ViewportSize.X/2,  
+        workspace.CurrentCamera.ViewportSize.Y/2  
+    )  
+    self.PredictionLine.To = target.ScreenPosition  
+else  
+    self.TargetDot.Visible = false  
+    self.PredictionLine.Visible = false  
+end
+
+end
+
+-- ============================================================================
+-- SECTION 3: ADVANCEDESP v4
+-- ============================================================================
+
+local ESP = {}
+ESP.__index = ESP
+
+function ESP.new()
+local self = setmetatable({}, ESP)
+
+self.Objects = {  
+    Mobs = {},  
+    Players = {},  
+    Loot = {},  
+    Resources = {},  
+    Traps = {}  
+}  
+  
+self.Drawings = {}  
+self.Highlights = {}  
+self.Billboards = {}  
+  
+return self
+
+end
+
+function ESP:CreateBox(target, color, name)
+local drawings = {}
+
+-- Create 4 lines for box  
+for i = 1, 4 do  
+    local line = Drawing.new("Line")  
+    line.Visible = false  
+    line.Color = color  
+    line.Thickness = 2  
+    line.ZIndex = 10  
+    drawings[i] = line  
+end  
+  
+-- Create health bar  
+local healthBar = Drawing.new("Line")  
+healthBar.Visible = false  
+healthBar.Color = Color3.fromRGB(0, 255, 0)  
+healthBar.Thickness = 3  
+healthBar.ZIndex = 11  
+drawings[5] = healthBar  
+  
+-- Create name label  
+local nameLabel = Drawing.new("Text")  
+nameLabel.Visible = false  
+nameLabel.Color = Color3.fromRGB(255, 255, 255)  
+nameLabel.Size = 13  
+nameLabel.Center = true  
+nameLabel.Outline = true  
+nameLabel.OutlineColor = Color3.fromRGB(0, 0, 0)  
+nameLabel.Font = 2  
+drawings[6] = nameLabel  
+  
+-- Create distance label  
+local distLabel = Drawing.new("Text")  
+distLabel.Visible = false  
+distLabel.Color = Color3.fromRGB(200, 200, 200)  
+distLabel.Size = 11  
+distLabel.Center = true  
+distLabel.Outline = true  
+distLabel.OutlineColor = Color3.fromRGB(0, 0, 0)  
+distLabel.Font = 2  
+drawings[7] = distLabel  
+  
+self.Drawings[target] = drawings  
+  
+-- Add highlight if Chams enabled  
+if Config.ESP.Chams then  
+    local highlight = Instance.new("Highlight")  
+    highlight.Name = "ESP_Chams"  
+    highlight.FillColor = Config.ESP.ChamsColor  
+    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)  
+    highlight.FillTransparency = 0.5  
+    highlight.OutlineTransparency = 0  
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop  
+    highlight.Adornee = target  
+    highlight.Parent = CoreGui  
+    self.Highlights[target] = highlight  
+end  
+  
+-- Add glow if enabled  
+if Config.ESP.Glow then  
+    task.spawn(function()  
+        while self.Highlights[target] and Config.ESP.Glow do  
+            local t = tick() * 2  
+            local r = math.sin(t) * 0.5 + 0.5  
+            local g = math.sin(t + 2) * 0.5 + 0.5  
+            local b = math.sin(t + 4) * 0.5 + 0.5  
+            self.Highlights[target].FillColor = Color3.new(r, g, b)  
+            task.wait(0.1)  
+        end  
+    end)  
+end  
+  
+return drawings
+
+end
+
+function ESP:UpdateBox(target, drawings)
+if not target or not target.Parent then
+self:Remove(target)
+return
+end
+
+local camera = workspace.CurrentCamera  
+local root = target:FindFirstChild("HumanoidRootPart")  
+if not root then return end  
+  
+local distance = (Cache.RootPart.Position - root.Position).Magnitude  
+if distance > Config.ESP.MaxDistance then  
+    for _, drawing in pairs(drawings) do  
+        drawing.Visible = false  
+    end  
+    if self.Highlights[target] then  
+        self.Highlights[target].Enabled = false  
+    end  
+    return  
+end  
+  
+-- Calculate box  
+local cf = root.CFrame  
+local size = target:GetExtentsSize() * 1.2  
+  
+local corners = {  
+    cf * CFrame.new(size.X/2, size.Y/2, size.Z/2),  
+    cf * CFrame.new(-size.X/2, size.Y/2, size.Z/2),  
+    cf * CFrame.new(-size.X/2, -size.Y/2, size.Z/2),  
+    cf * CFrame.new(size.X/2, -size.Y/2, size.Z/2),  
+    cf * CFrame.new(size.X/2, size.Y/2, -size.Z/2),  
+    cf * CFrame.new(-size.X/2, size.Y/2, -size.Z/2),  
+    cf * CFrame.new(-size.X/2, -size.Y/2, -size.Z/2),  
+    cf * CFrame.new(size.X/2, -size.Y/2, -size.Z/2)  
+}  
+  
+local screenPoints = {}  
+for i, corner in ipairs(corners) do  
+    local screenPoint, onScreen = camera:WorldToViewportPoint(corner.Position)  
+    screenPoints[i] = {Position = Vector2.new(screenPoint.X, screenPoint.Y), OnScreen = onScreen}  
+end  
+  
+-- Only draw if on screen  
+local anyOnScreen = false  
+for _, point in pairs(screenPoints) do  
+    if point.OnScreen then  
+        anyOnScreen = true  
+        break  
+    end  
+end  
+  
+if not anyOnScreen then  
+    for _, drawing in pairs(drawings) do  
+        drawing.Visible = false  
+    end  
+    if self.Highlights[target] then  
+        self.Highlights[target].Enabled = false  
+    end  
+    return  
+end  
+  
+-- Update box lines  
+local connections = {  
+    {1, 2}, {2, 3}, {3, 4}, {4, 1}, -- Front face  
+    {5, 6}, {6, 7}, {7, 8}, {8, 5}, -- Back face  
+    {1, 5}, {2, 6}, {3, 7}, {4, 8}  -- Connecting lines  
+}  
+  
+for i = 1, 4 do -- We only draw front face for performance  
+    local conn = connections[i]  
+    local p1 = screenPoints[conn[1]]  
+    local p2 = screenPoints[conn[2]]  
+      
+    if p1.OnScreen and p2.OnScreen then  
+        drawings[i].From = p1.Position  
+        drawings[i].To = p2.Position  
+        drawings[i].Visible = Config.ESP.Boxes  
+    else  
+        drawings[i].Visible = false  
+    end  
+end  
+  
+-- Update health bar  
+local humanoid = target:FindFirstChild("Humanoid")  
+if humanoid and Config.ESP.HealthBar then  
+    local healthPercent = humanoid.Health / humanoid.MaxHealth  
+    local healthY = screenPoints[3].Position.Y + (screenPoints[1].Position.Y - screenPoints[3].Position.Y) * (1 - healthPercent)  
+      
+    drawings[5].From = Vector2.new(screenPoints[3].Position.X - 6, screenPoints[3].Position.Y)  
+    drawings[5].To = Vector2.new(screenPoints[3].Position.X - 6, healthY)  
+    drawings[5].Visible = true  
+      
+    -- Color based on health  
+    if healthPercent > 0.7 then  
+        drawings[5].Color = Color3.fromRGB(0, 255, 0)  
+    elseif healthPercent > 0.3 then  
+        drawings[5].Color = Color3.fromRGB(255, 255, 0)  
+    else  
+        drawings[5].Color = Color3.fromRGB(255, 0, 0)  
+    end  
+else  
+    drawings[5].Visible = false  
+end  
+  
+-- Update name  
+if Config.ESP.Names then  
+    local head = target:FindFirstChild("Head")  
+    if head then  
+        local headPos, onScreen = camera:WorldToViewportPoint(head.Position)  
+        if onScreen then  
+            drawings[6].Position = Vector2.new(headPos.X, headPos.Y - 40)  
+            drawings[6].Text = target.Name  
+            drawings[6].Visible = true  
+        else  
+            drawings[6].Visible = false  
+        end  
+    end  
+end  
+  
+-- Update distance  
+if Config.ESP.Distance then  
+    local footPos = screenPoints[3].Position  
+    drawings[7].Position = Vector2.new(footPos.X, footPos.Y + 15)  
+    drawings[7].Text = math.floor(distance) .. "m"  
+    drawings[7].Visible = true  
+end  
+  
+-- Update highlight  
+if self.Highlights[target] then  
+    self.Highlights[target].Enabled = Config.ESP.Chams  
+    self.Highlights[target].Adornee = target  
+end
+
+end
+
+function ESP:Scan()
+-- Scan for mobs
+for _, mob in pairs(Workspace:GetChildren()) do
+if mob:FindFirstChild("Humanoid") and mob:FindFirstChild("HumanoidRootPart") then
+if not self.Objects.Mobs[mob] then
+self.Objects.Mobs[mob] = true
+local color = mob:GetAttribute("Elite") and Color3.fromRGB(255, 215, 0) or
+mob:GetAttribute("Boss") and Color3.fromRGB(255, 0, 0) or
+Color3.fromRGB(50, 255, 50)
+self:CreateBox(mob, color, mob.Name)
+end
+end
+end
+
+-- Scan for loot  
+for _, obj in pairs(Workspace:GetDescendants()) do  
+    if obj:IsA("BasePart") and (obj.Name:lower():find("chest") or   
+       obj.Name:lower():find("loot") or obj.Name:lower():find("crate")) then  
+        if not self.Objects.Loot[obj] then  
+            self.Objects.Loot[obj] = true  
+            self:CreateBox(obj, Color3.fromRGB(255, 215, 0), obj.Name)  
+        end  
+    end  
+end
+
+end
+
+function ESP:Update()
+for target, drawings in pairs(self.Drawings) do
+self:UpdateBox(target, drawings)
+end
+end
+
+function ESP:Remove(target)
+if self.Drawings[target] then
+for _, drawing in pairs(self.Drawings[target]) do
+drawing:Remove()
+end
+self.Drawings[target] = nil
+end
+
+if self.Highlights[target] then  
+    self.Highlights[target]:Destroy()  
+    self.Highlights[target] = nil  
+end
+
+end
+
+function ESP:Clear()
+for target, _ in pairs(self.Drawings) do
+self:Remove(target)
+end
+self.Objects = {
+Mobs = {},
+Players = {},
+Loot = {},
+Resources = {},
+Traps = {}
+}
+end
+
+-- ============================================================================
+-- SECTION 4: INTELLIGENT AUTO-FARM AI
+-- ============================================================================
+
+local AutoFarm = {}
+AutoFarm.__index = AutoFarm
+
+function AutoFarm.new()
+local self = setmetatable({}, AutoFarm)
+
+self.State = "IDLE" -- IDLE, COMBAT, LOOTING, MOVING, HEALING  
+self.CurrentTarget = nil  
+self.Path = {}  
+self.LastScan = 0  
+self.ScanCooldown = 2  
+  
+return self
+
+end
+
+function AutoFarm:FindBestTarget()
+local bestTarget = nil
+local bestScore = -math.huge
+
+for _, mob in pairs(States.Mobs) do  
+    local humanoid = mob:FindFirstChild("Humanoid")  
+    local root = mob:FindFirstChild("HumanoidRootPart")  
+      
+    if humanoid and humanoid.Health > 0 and root then  
+        local distance = (Cache.RootPart.Position - root.Position).Magnitude  
+          
+        if distance <= Config.AutoFarm.AttackRange then  
+            -- Calculate score  
+            local score = 0  
+              
+            -- Priority based on type  
+            if mob:GetAttribute("Boss") then  
+                score = score + 300  
+            elseif mob:GetAttribute("Elite") then  
+                score = score + 200  
+            else  
+                score = score + 100  
+            end  
+              
+            -- Inverse distance (closer = better)  
+            score = score + (Config.AutoFarm.AttackRange - distance)  
+              
+            -- Low health bonus  
+            local healthPercent = humanoid.Health / humanoid.MaxHealth  
+            score = score + ((1 - healthPercent) * 50)  
+              
+            if score > bestScore then  
+                bestScore = score  
+                bestTarget = mob  
+            end  
+        end  
+    end  
+end  
+  
+return bestTarget
+
+end
+
+function AutoFarm:FindLoot()
+local nearbyLoot = {}
+
+for _, loot in pairs(States.Loot) do  
+    local distance = (Cache.RootPart.Position - loot.Position).Magnitude  
+    if distance <= Config.Loot.LootRadius then  
+        table.insert(nearbyLoot, {  
+            Object = loot,  
+            Distance = distance,  
+            Value = loot:GetAttribute("Rarity") or 1  
+        })  
+    end  
+end  
+  
+-- Sort by value then distance  
+table.sort(nearbyLoot, function(a, b)  
+    if a.Value == b.Value then  
+        return a.Distance < b.Distance  
+    end  
+    return a.Value > b.Value  
+end)  
+  
+return nearbyLoot
+
+end
+
+function AutoFarm:Attack(target)
+if not target or not Cache.CurrentTool then return end
+
+-- Face target  
+local root = target:FindFirstChild("HumanoidRootPart")  
+if root then  
+    Cache.Humanoid:MoveTo(root.Position)  
+end  
+  
+-- Use tool  
+if tick() - States.LastAttack > States.AttackCooldown then  
+    Cache.CurrentTool:Activate()  
+    States.LastAttack = tick()  
+      
+    -- Randomize cooldown slightly  
+    States.AttackCooldown = 0.4 + math.random() * 0.2
+end
+end
+
+function AutoFarm:Loot(lootObject)
+-- Simulate proximity prompt
+local prompt = lootObject:FindFirstChild("ProximityPrompt")
+if prompt then
+fireproximityprompt(prompt)
+else
+-- Try click detector
+local clickDetector = lootObject:FindFirstChild("ClickDetector")
+if clickDetector then
+fireclickdetector(clickDetector)
+end
+end
+end
+
+function AutoFarm:Heal()
+if not Cache.Humanoid then return end
+
+local healthPercent = Cache.Humanoid.Health / Cache.Humanoid.MaxHealth  
+if healthPercent < Config.AutoFarm.HealThreshold then  
+    -- Look for healing items  
+    for _, tool in pairs(Cache.Character:GetChildren()) do  
+        if tool:IsA("Tool") and (tool.Name:lower():find("med") or   
+           tool.Name:lower():find("heal") or tool.Name:lower():find("potion")) then  
+            tool.Parent = Cache.Character  
+            tool:Activate()  
+            task.wait(1)  
+            tool.Parent = Workspace  
+            break  
+        end  
+    end  
+end
+
+end
+
+function AutoFarm:Update()
+if not Config.AutoFarm.Enabled then return end
+if not Cache.Character or not Cache.Humanoid then return end
+
+-- Update state  
+local healthPercent = Cache.Humanoid.Health / Cache.Humanoid.MaxHealth  
+if healthPercent < Config.AutoFarm.HealThreshold then  
+    self.State = "HEALING"  
+    self:Heal()  
+    return  
+end  
+  
+-- Find target  
+if self.State == "IDLE" or self.State == "COMBAT" then  
+    local target = self:FindBestTarget()  
+    if target then  
+        self.State = "COMBAT"  
+        self.CurrentTarget = target  
+        self:Attack(target)  
+    else  
+        self.State = "LOOTING"  
+        self.CurrentTarget = nil  
+    end  
+end  
+  
+-- Loot collection  
+if self.State == "LOOTING" then  
+    local loot = self:FindLoot()  
+    if #loot > 0 then  
+        local nearestLoot = loot[1]  
+        Cache.Humanoid:MoveTo(nearestLoot.Object.Position)  
+          
+        if nearestLoot.Distance < 10 then  
+            self:Loot(nearestLoot.Object)  
+        end  
+    else  
+        self.State = "IDLE"  
+        -- Move to random position to find new targets  
+        local randomPos = Cache.RootPart.Position +   
+            Vector3.new(  
+                math.random(-50, 50),  
+                0,  
+                math.random(-50, 50)  
+            )  
+        Cache.Humanoid:MoveTo(randomPos)  
+    end  
+end
+
+end
+
+-- ============================================================================
+-- SECTION 5: COMBAT ENHANCEMENTS
+-- ============================================================================
+
+local Combat = {}
+Combat.__index = Combat
+
+function Combat.new()
+local self = setmetatable({}, Combat)
+
+-- Hook damage function  
+self.OriginalDamage = nil  
+self.DamageHook = nil  
+  
+return self
+
+end
+
+function Combat:HookDamage()
+-- Find damage remote
+for _, obj in pairs(ReplicatedStorage:GetDescendants()) do
+if obj:IsA("RemoteEvent") and (obj.Name:lower():find("damage") or
+obj.Name:lower():find("hit") or obj.Name:lower():find("attack")) then
+self.OriginalDamage = obj.FireServer
+
+obj.FireServer = function(self, ...)  
+            local args = {...}  
+              
+            -- Apply damage multiplier  
+            if Config.Combat.DamageMultiplier > 1 then  
+                for i, arg in pairs(args) do  
+                    if type(arg) == "number" and arg > 0 and arg < 1000 then  
+                        args[i] = arg * Config.Combat.DamageMultiplier  
+                          
+                        -- One shot kill  
+                        if Config.Combat.OneShotKill then  
+                            args[i] = 999999  
+                        end  
+                          
+                        -- Critical hit  
+                        if math.random(1, 100) <= Config.Combat.CriticalChance then  
+                            args[i] = args[i] * Config.Combat.CriticalMultiplier  
+                        end  
+                    end  
+                end  
+            end  
+              
+            return self.OriginalDamage(self, unpack(args))  
+        end  
+          
+        self.DamageHook = obj  
+        break  
+    end  
+end
+
+end
+
+function Combat:ApplyGodMode()
+if Config.Combat.GodMode then
+-- Prevent death
+if Cache.Humanoid then
+Cache.Humanoid.BreakJointsOnDeath = false
+Cache.Humanoid.Health = Cache.Humanoid.MaxHealth
+
+local connection  
+        connection = Cache.Humanoid.HealthChanged:Connect(function()  
+            if Cache.Humanoid.Health < Cache.Humanoid.MaxHealth then  
+                Cache.Humanoid.Health = Cache.Humanoid.MaxHealth  
+            end  
+        end)  
+        table.insert(Cache.ConnectionCache, connection)  
+    end  
+end
+
+end
+
+function Combat:ApplyNoRecoil()
+if Config.Combat.NoRecoil then
+-- Hook camera shake
+local camera = workspace.CurrentCamera
+local originalCF = camera.CFrame
+
+local connection  
+    connection = RunService.RenderStepped:Connect(function()  
+        if Config.Combat.NoRecoil then  
+            camera.CFrame = originalCF  
+        end  
+    end)  
+    table.insert(Cache.ConnectionCache, connection)  
+end
+
+end
+
+function Combat:ApplyInfiniteAmmo()
+if Config.Combat.InfiniteAmmo then
+local connection
+connection = RunService.Heartbeat:Connect(function()
+if Cache.CurrentTool then
+local config = Cache.CurrentTool:FindFirstChild("Configuration")
+if config then
+local ammo = config:FindFirstChild("Ammo")
+if ammo and ammo:IsA("NumberValue") then
+ammo.Value = 999
+end
+
+local clip = config:FindFirstChild("Clip")  
+                if clip and clip:IsA("NumberValue") then  
+                    clip.Value = 999  
+                end  
+            end  
+        end  
+    end)  
+    table.insert(Cache.ConnectionCache, connection)  
+end
+
+end
+
+-- ============================================================================
+-- SECTION 6: MOVEMENT ENHANCEMENTS
+-- ============================================================================
+
+local Movement = {}
+Movement.__index = Movement
+
+function Movement.new()
+local self = setmetatable({}, Movement)
+
+self.OriginalWalkspeed = 16  
+self.OriginalJumppower = 50  
+self.NoClipParts = {}  
+  
+return self
+
+end
+
+function Movement:ApplySpeed()
+if Cache.Humanoid then
+if Config.Movement.Speed then
+Cache.Humanoid.WalkSpeed = self.OriginalWalkspeed * Config.Movement.SpeedMultiplier
+else
+Cache.Humanoid.WalkSpeed = self.OriginalWalkspeed
+end
+
+if Config.Movement.JumpPower then  
+        Cache.Humanoid.JumpPower = self.OriginalJumppower * Config.Movement.JumpMultiplier  
+    else  
+        Cache.Humanoid.JumpPower = self.OriginalJumppower  
+    end  
+end
+
+end
+
+function Movement:ApplyNoClip()
+if Config.Movement.NoClip then
+if not Cache.Character then return end
+
+-- Make character parts non-collidable  
+    for _, part in pairs(Cache.Character:GetDescendants()) do  
+        if part:IsA("BasePart") then  
+            if not self.NoClipParts[part] then  
+                self.NoClipParts[part] = {  
+                    CanCollide = part.CanCollide,  
+                    CanTouch = part.CanTouch  
+                }  
+            end  
+            part.CanCollide = false  
+            part.CanTouch = false  
+        end  
+    end  
+      
+    -- Move through walls  
+    if UserInputService:IsKeyDown(Enum.KeyCode.W) then  
+        Cache.RootPart.CFrame = Cache.RootPart.CFrame +   
+            (workspace.CurrentCamera.CFrame.LookVector * Config.Movement.NoclipSpeed)  
+    elseif UserInputService:IsKeyDown(Enum.KeyCode.S) then  
+        Cache.RootPart.CFrame = Cache.RootPart.CFrame -   
+            (workspace.CurrentCamera.CFrame.LookVector * Config.Movement.NoclipSpeed)  
+    end  
+else  
+    -- Restore collision  
+    for part, originalProps in pairs(self.NoClipParts) do  
+        if part and part.Parent then  
+            part.CanCollide = originalProps.CanCollide  
+            part.CanTouch = originalProps.CanTouch  
+        end  
+    end  
+    self.NoClipParts = {}  
+end
+
+end
+
+function Movement:ApplyFly()
+if Config.Movement.Fly then
+local velocity = Vector3.new(0, 0, 0)
+
+if UserInputService:IsKeyDown(Enum.KeyCode.W) then  
+        velocity = velocity + (workspace.CurrentCamera.CFrame.LookVector * Config.Movement.FlySpeed)  
+    end  
+    if UserInputService:IsKeyDown(Enum.KeyCode.S) then  
+        velocity = velocity - (workspace.CurrentCamera.CFrame.LookVector * Config.Movement.FlySpeed)  
+    end  
+    if UserInputService:IsKeyDown(Enum.KeyCode.A) then  
+        velocity = velocity - (workspace.CurrentCamera.CFrame.RightVector * Config.Movement.FlySpeed)  
+    end  
+    if UserInputService:IsKeyDown(Enum.KeyCode.D) then  
+        velocity = velocity + (workspace.CurrentCamera.CFrame.RightVector * Config.Movement.FlySpeed)  
+    end  
+    if UserInputService:IsKeyDown(Enum.KeyCode.Space) then  
+        velocity = velocity + Vector3.new(0, Config.Movement.FlySpeed, 0)  
+    end  
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then  
+        velocity = velocity - Vector3.new(0, Config.Movement.FlySpeed, 0)  
+    end  
+      
+    Cache.RootPart.Velocity = velocity  
+end
+
+end
+
+-- ============================================================================
+-- SECTION 7: VISUAL ENHANCEMENTS
+-- ============================================================================
+
+local Visual = {}
+Visual.__index = Visual
+
+function Visual.new()
+local self = setmetatable({}, Visual)
+
+self.OriginalLighting = {  
+    Brightness = Lighting.Brightness,  
+    Ambient = Lighting.Ambient,  
+    FogEnd = Lighting.FogEnd,  
+    GlobalShadows = Lighting.GlobalShadows
+}
+
+return self
+
+end
+
+function Visual:ApplyNightVision()
+if Config.Visual.NightVision then
+Lighting.Brightness = 2
+Lighting.Ambient = Color3.fromRGB(128, 128, 128)
+Lighting.FogEnd = 10000
+Lighting.GlobalShadows = false
+
+-- Add night vision effect  
+    if not game:GetService("CoreGui"):FindFirstChild("NightVisionFrame") then  
+        local frame = Instance.new("Frame")  
+        frame.Name = "NightVisionFrame"  
+        frame.Size = UDim2.new(1, 0, 1, 0)  
+        frame.BackgroundColor3 = Color3.fromRGB(0, 50, 0)  
+        frame.BackgroundTransparency = 0.9  
+        frame.ZIndex = 100  
+        frame.Parent = game:GetService("CoreGui")  
+    end  
+else  
+    Lighting.Brightness = self.OriginalLighting.Brightness  
+    Lighting.Ambient = self.OriginalLighting.Ambient  
+    Lighting.FogEnd = self.OriginalLighting.FogEnd  
+    Lighting.GlobalShadows = self.OriginalLighting.GlobalShadows  
+      
+    local frame = game:GetService("CoreGui"):FindFirstChild("NightVisionFrame")  
+    if frame then  
+        frame:Destroy()  
+    end  
+end
+
+end
+
+function Visual:ApplyFullBright()
+if Config.Visual.FullBright then
+for _, obj in pairs(Workspace:GetDescendants()) do
+if obj:IsA("BasePart") and obj.Material == Enum.Material.Neon then
+obj.Material = Enum.Material.SmoothPlastic
+obj.Color = Color3.new(1, 1, 1)
+end
+end
+Lighting.Brightness = 10
+Lighting.GlobalShadows = false
+end
+end
+
+function Visual:ApplyNoFog()
+if Config.Visual.NoFog then
+Lighting.FogEnd = 100000
+Lighting.FogStart = 100000
+end
+end
+
+function Visual:ApplyXRay()
+if Config.Visual.XRay then
+for _, part in pairs(Workspace:GetDescendants()) do
+if part:IsA("BasePart") and part.Transparency < 0.5 then
+part.LocalTransparencyModifier = 0.5
+end
+end
+else
+for _, part in pairs(Workspace:GetDescendants()) do
+if part:IsA("BasePart") then
+part.LocalTransparencyModifier = 0
+end
+end
+end
+end
+
+-- ============================================================================
+-- SECTION 8: LOOT SYSTEM
+-- ============================================================================
+
+local LootSystem = {}
+LootSystem.__index = LootSystem
+
+function LootSystem.new()
+local self = setmetatable({}, LootSystem)
+
+self.CollectedLoot = {}  
+self.LastLootScan = 0  
+self.LootScanCooldown = 1  
+  
+return self
+
+end
+
+function LootSystem:ScanForLoot()
+if tick() - self.LastLootScan < self.LootScanCooldown then return end
+
+self.LastLootScan = tick()  
+States.Loot = {}  
+  
+for _, obj in pairs(Workspace:GetDescendants()) do  
+    if obj:IsA("BasePart") then  
+        local name = obj.Name:lower()  
+          
+        -- Check if it's loot  
+        if name:find("chest") or name:find("loot") or name:find("crate") or   
+           name:find("coin") or name:find("gem") or name:find("reward") then  
+              
+            -- Check rarity filter  
+            local rarity = obj:GetAttribute("Rarity") or "Common"  
+            if Config.Loot.FilterRarity == "All" or   
+               Config.Loot.FilterRarity == rarity then  
+                  
+                table.insert(States.Loot, {  
+                    Object = obj,  
+                    Position = obj.Position,  
+                    Rarity = rarity,  
+                    Value = obj:GetAttribute("Value") or 1  
+                })  
+            end  
+        end  
+    end  
+end
+
+end
+
+function LootSystem:CollectLoot()
+if not Config.Loot.AutoLoot then return end
+if not Cache.RootPart then return end
+
+for _, loot in pairs(States.Loot) do  
+    local distance = (Cache.RootPart.Position - loot.Position).Magnitude  
+      
+    if distance <= Config.Loot.LootRadius then  
+        -- Already collected recently  
+        if self.CollectedLoot[loot.Object] and   
+           tick() - self.CollectedLoot[loot.Object] < 30 then  
+            continue  
+        end  
+          
+        -- Move to loot  
+        Cache.Humanoid:MoveTo(loot.Position)  
+          
+        -- Collect if close enough  
+        if distance < 10 then  
+            -- Try to trigger collection  
+            local prompt = loot.Object:FindFirstChild("ProximityPrompt")  
+            if prompt then  
+                fireproximityprompt(prompt)  
+            end  
+              
+            self.CollectedLoot[loot.Object] = tick()  
+        end  
+    end  
+end
+
+end
+
+function LootSystem:OpenChests()
+if not Config.Loot.OpenChests then return end
+
+for _, obj in pairs(Workspace:GetDescendants()) do  
+    if obj:IsA("Model") and obj.Name:lower():find("chest") then  
+        local opened = obj:GetAttribute("Opened")  
+        if not opened then  
+            local distance = (Cache.RootPart.Position - obj:GetModelCFrame().Position).Magnitude  
+            if distance < 15 then  
+                local prompt = obj:FindFirstChild("ProximityPrompt")  
+                if prompt then  
+                    fireproximityprompt(prompt)  
+                end  
+            end  
+        end  
+    end  
+end
+
+end
+
+-- ============================================================================
+-- SECTION 9: ADVANCED GUI SYSTEM
+-- ============================================================================
+
+local UIManager = {}
+UIManager.__index = UIManager
+
+function UIManager.new()
+local self = setmetatable({}, UIManager)
+
+-- Create main UI  
+self.ScreenGui = Instance.new("ScreenGui")  
+self.ScreenGui.Name = "DarkForgeX_Ultimate"  
+self.ScreenGui.Parent = CoreGui  
+self.ScreenGui.ResetOnSpawn = false  
+  
+-- Watermark  
+if Config.UI.Watermark then  
+    self:CreateWatermark()  
+end  
+  
+-- Main window  
+self.MainWindow = self:CreateMainWindow()  
+  
+-- Notifications  
+self.Notifications = {}  
+  
+return self
+
+end
+
+function UIManager:CreateWatermark()
+local watermark = Instance.new("Frame")
+watermark.Name = "Watermark"
+watermark.Size = UDim2.new(0, 300, 0, 40)
+watermark.Position = UDim2.new(1, -310, 0, 10)
+watermark.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+watermark.BackgroundTransparency = 0.3
+watermark.BorderSizePixel = 0
+watermark.Parent = self.ScreenGui
+
+local gradient = Instance.new("UIGradient")  
+gradient.Color = ColorSequence.new({  
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 50, 50)),  
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(50, 50, 255))  
+})  
+gradient.Rotation = 45  
+gradient.Parent = watermark  
+  
+local label = Instance.new("TextLabel")  
+label.Size = UDim2.new(1, 0, 1, 0)  
+label.Text = "DARKFORGE-X ULTIMATE | 99 NIGHTS | v7.3.1"  
+label.TextColor3 = Color3.fromRGB(255, 255, 255)  
+label.BackgroundTransparency = 1  
+label.Font = Enum.Font.GothamBold  
+label.TextSize = 14  
+label.Parent = watermark  
+  
+-- FPS counter  
+local fpsLabel = Instance.new("TextLabel")  
+fpsLabel.Size = UDim2.new(0, 60, 0, 20)  
+fpsLabel.Position = UDim2.new(1, -65, 1, -25)  
+fpsLabel.Text = "FPS: 60"  
+fpsLabel.TextColor3 = Color3.fromRGB(100, 255, 100)  
+fpsLabel.BackgroundTransparency = 1  
+fpsLabel.Font = Enum.Font.Gotham  
+fpsLabel.TextSize = 12  
+fpsLabel.Parent = watermark  
+  
+-- Update FPS  
+local lastUpdate = tick()  
+local frameCount = 0  
+  
+RunService.RenderStepped:Connect(function()  
+    frameCount = frameCount + 1  
+    if tick() - lastUpdate >= 1 then  
+        fpsLabel.Text = "FPS: " .. frameCount  
+        frameCount = 0  
+        lastUpdate = tick()  
+    end  
+end)  
+  
+-- Make draggable  
+watermark.Active = true  
+watermark.Draggable = true
+
+end
+
+function UIManager:CreateMainWindow()
+-- Main container
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainWindow"
+mainFrame.Size = UDim2.new(0, 500, 0, 600)
+mainFrame.Position = UDim2.new(0.5, -250, 0.5, -300)
+mainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 25)
+mainFrame.BackgroundTransparency = 1 - Config.UI.Transparency
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Parent = self.ScreenGui
+
+-- Corner rounding  
+local corner = Instance.new("UICorner")  
+corner.CornerRadius = UDim.new(0, 8)  
+corner.Parent = mainFrame  
+  
+-- Title  
+local title = Instance.new("TextLabel")  
+title.Size = UDim2.new(1, 0, 0, 50)  
+title.Text = "⚡ DARKFORGE-X ULTIMATE SUITE ⚡"  
+title.TextColor3 = Color3.fromRGB(255, 50, 50)  
+title.BackgroundTransparency = 1  
+title.Font = Enum.Font.GothamBold  
+title.TextSize = 18  
+title.Parent = mainFrame  
+  
+-- Close button  
+local closeBtn = Instance.new("TextButton")  
+closeBtn.Size = UDim2.new(0, 30, 0, 30)  
+closeBtn.Position = UDim2.new(1, -35, 0, 10)  
+closeBtn.Text = "X"  
+closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)  
+closeBtn.BackgroundColor3 = Color3.fromRGB(255, 50, 50)  
+closeBtn.Font = Enum.Font.GothamBold  
+  
+closeBtn.MouseButton1Click:Connect(function()  
+    mainFrame.Visible = not mainFrame.Visible  
+end)  
+  
+closeBtn.Parent = mainFrame  
+  
+-- Create tabs  
+local tabs = {  
+    "Combat",  
+    "Visual",  
+    "Farm",  
+    "Player",  
+    "World",  
+    "Settings"  
+}  
+  
+local tabButtons = {}  
+local tabFrames = {}  
+  
+-- Tab buttons container  
+local tabContainer = Instance.new("Frame")  
+tabContainer.Size = UDim2.new(1, -20, 0, 40)  
+tabContainer.Position = UDim2.new(0, 10, 0, 50)  
+tabContainer.BackgroundTransparency = 1  
+tabContainer.Parent = mainFrame  
+  
+-- Content area  
+local contentFrame = Instance.new("Frame")  
+contentFrame.Size = UDim2.new(1, -20, 1, -100)  
+contentFrame.Position = UDim2.new(0, 10, 0, 100)  
+contentFrame.BackgroundTransparency = 1  
+contentFrame.Parent = mainFrame  
+  
+-- Create tabs  
+for i, tabName in ipairs(tabs) do  
+    -- Tab button  
+    local btn = Instance.new("TextButton")  
+    btn.Size = UDim2.new(0, 80, 1, 0)  
+    btn.Position = UDim2.new(0, (i-1)*85, 0, 0)  
+    btn.Text = tabName  
+    btn.TextColor3 = Color3.fromRGB(200, 200, 200)  
+    btn.BackgroundColor3 = Color3.fromRGB(40, 40, 50)  
+    btn.Font = Enum.Font.Gotham  
+    btn.TextSize = 12  
+    btn.Parent = tabContainer  
+      
+    -- Tab content  
+    local frame = Instance.new("ScrollingFrame")  
+    frame.Name = tabName .. "Tab"  
+    frame.Size = UDim2.new(1, 0, 1, 0)  
+    frame.Position = UDim2.new(0, 0, 0, 0)  
+    frame.BackgroundTransparency = 1  
+    frame.ScrollBarThickness = 4  
+    frame.Visible = i == 1  
+    frame.Parent = contentFrame  
+      
+    tabButtons[tabName] = btn  
+    tabFrames[tabName] = frame  
+      
+    -- Button click  
+    btn.MouseButton1Click:Connect(function()  
+        for name, frame in pairs(tabFrames) do  
+            frame.Visible = false  
+            tabButtons[name].BackgroundColor3 = Color3.fromRGB(40, 40, 50)  
+        end  
+        frame.Visible = true  
+        btn.BackgroundColor3 = Color3.fromRGB(255, 50, 50)  
+    end)  
+end  
+  
+-- Set first tab active  
+tabButtons["Combat"].BackgroundColor3 = Color3.fromRGB(255, 50, 50)  
+  
+-- Populate tabs with controls  
+self:PopulateCombatTab(tabFrames["Combat"])  
+self:PopulateVisualTab(tabFrames["Visual"])  
+self:PopulateFarmTab(tabFrames["Farm"])  
+self:PopulatePlayerTab(tabFrames["Player"])  
+self:PopulateWorldTab(tabFrames["World"])  
+self:PopulateSettingsTab(tabFrames["Settings"])  
+  
+return mainFrame
+
+end
+
+function UIManager:CreateToggle(parent, name, configPath, callback)
+local toggleFrame = Instance.new("Frame")
+toggleFrame.Size = UDim2.new(1, -20, 0, 30)
+toggleFrame.BackgroundTransparency = 1
+toggleFrame.Parent = parent
+
+local label = Instance.new("TextLabel")  
+label.Size = UDim2.new(0.7, 0, 1, 0)  
+label.Text = name  
+label.TextColor3 = Color3.fromRGB(255, 255, 255)  
+label.BackgroundTransparency = 1  
+label.Font = Enum.Font.Gotham  
+label.TextSize = 13  
+label.TextXAlignment = Enum.TextXAlignment.Left  
+label.Parent = toggleFrame  
+  
+local toggleBtn = Instance.new("TextButton")  
+toggleBtn.Size = UDim2.new(0, 50, 0, 25)  
+toggleBtn.Position = UDim2.new(1, -55, 0.5, -12.5)  
+toggleBtn.Text = ""  
+toggleBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 70)  
+  
+local toggleCircle = Instance.new("Frame")  
+toggleCircle.Size = UDim2.new(0, 21, 0, 21)  
+toggleCircle.Position = UDim2.new(0, 2, 0.5, -10.5)  
+toggleCircle.BackgroundColor3 = Color3.fromRGB(255, 255, 255)  
+toggleCircle.BorderSizePixel = 0  
+toggleCircle.Parent = toggleBtn  
+  
+local corner = Instance.new("UICorner")  
+corner.CornerRadius = UDim.new(1, 0)  
+corner.Parent = toggleCircle  
+  
+local corner2 = Instance.new("UICorner")  
+corner2.CornerRadius = UDim.new(1, 0)  
+corner2.Parent = toggleBtn  
+  
+-- Get current value  
+local currentValue = Config  
+for _, key in ipairs(configPath:split(".")) do  
+    currentValue = currentValue[key]  
+end  
+  
+-- Update visual  
+local function updateVisual(value)  
+    if value then  
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(50, 255, 50)  
+        toggleCircle.Position = UDim2.new(1, -23, 0.5, -10.5)  
+    else  
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 70)  
+        toggleCircle.Position = UDim2.new(0, 2, 0.5, -10.5)  
+    end  
+end  
+  
+updateVisual(currentValue)  
+  
+-- Click handler  
+toggleBtn.MouseButton1Click:Connect(function()  
+    local newValue = not currentValue  
+      
+    -- Update config  
+    local configTable = Config  
+    local keys = configPath:split(".")  
+    for i = 1, #keys - 1 do  
+        configTable = configTable[keys[i]]  
+    end  
+    configTable[keys[#keys]] = newValue  
+      
+    updateVisual(newValue)  
+      
+    if callback then  
+        callback(newValue)  
+    end  
+end)  
+  
+toggleBtn.Parent = toggleFrame  
+  
+return toggleFrame
+end
+
+function UIManager:CreateSlider(parent, name, configPath, min, max, callback)
+local sliderFrame = Instance.new("Frame")
+sliderFrame.Size = UDim2.new(1, -20, 0, 50)
+sliderFrame.BackgroundTransparency = 1
+sliderFrame.Parent = parent
+
+local label = Instance.new("TextLabel")  
+label.Size = UDim2.new(1, 0, 0, 20)  
+label.Text = name  
+label.TextColor3 = Color3.fromRGB(255, 255, 255)  
+label.BackgroundTransparency = 1  
+label.Font = Enum.Font.Gotham  
+label.TextSize = 13  
+label.TextXAlignment = Enum.TextXAlignment.Left  
+label.Parent = sliderFrame  
+  
+local valueLabel = Instance.new("TextLabel")  
+valueLabel.Size = UDim2.new(0, 50, 0, 20)  
+valueLabel.Position = UDim2.new(1, -50, 0, 0)  
+valueLabel.Text = "50"  
+valueLabel.TextColor3 = Color3.fromRGB(200, 200, 255)  
+valueLabel.BackgroundTransparency = 1  
+valueLabel.Font = Enum.Font.Gotham  
+valueLabel.TextSize = 13  
+valueLabel.TextXAlignment = Enum.TextXAlignment.Right  
+valueLabel.Parent = sliderFrame  
+  
+local sliderTrack = Instance.new("Frame")  
+sliderTrack.Size = UDim2.new(1, 0, 0, 5)  
+sliderTrack.Position = UDim2.new(0, 0, 1, -15)  
+sliderTrack.BackgroundColor3 = Color3.fromRGB(60, 60, 70)  
+sliderTrack.BorderSizePixel = 0  
+sliderTrack.Parent = sliderFrame  
+  
+local sliderCorner = Instance.new("UICorner")  
+sliderCorner.CornerRadius = UDim.new(1, 0)  
+sliderCorner.Parent = sliderTrack  
+  
+local sliderFill = Instance.new("Frame")  
+sliderFill.Size = UDim2.new(0.5, 0, 1, 0)  
+sliderFill.BackgroundColor3 = Color3.fromRGB(255, 50, 50)  
+sliderFill.BorderSizePixel = 0  
+sliderFill.Parent = sliderTrack  
+  
+local sliderCorner2 = Instance.new("UICorner")  
+sliderCorner2.CornerRadius = UDim.new(1, 0)  
+sliderCorner2.Parent = sliderFill  
+  
+local sliderButton = Instance.new("TextButton")  
+sliderButton.Size = UDim2.new(0, 20, 0, 20)  
+sliderButton.Position = UDim2.new(0.5, -10, 0.5, -10)  
+sliderButton.Text = ""  
+sliderButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)  
+sliderButton.Parent = sliderTrack  
+  
+local sliderButtonCorner = Instance.new("UICorner")  
+sliderButtonCorner.CornerRadius = UDim.new(1, 0)  
+sliderButtonCorner.Parent = sliderButton  
+  
+-- Get current value  
+local currentValue = Config  
+for _, key in ipairs(configPath:split(".")) do  
+    currentValue = currentValue[key]  
+end  
+  
+-- Update visual  
+local function updateVisual(value)  
+    local percent = (value - min) / (max - min)  
+    sliderFill.Size = UDim2.new(percent, 0, 1, 0)  
+    sliderButton.Position = UDim2.new(percent, -10, 0.5, -10)  
+    valueLabel.Text = tostring(math.floor(value * 100) / 100)  
+end  
+  
+updateVisual(currentValue)  
+  
+-- Mouse interaction  
+local dragging = false  
+  
+local function updateValue(xPosition)  
+    local relativeX = math.clamp(xPosition / sliderTrack.AbsoluteSize.X, 0, 1)  
+    local value = min + (max - min) * relativeX  
+      
+    -- Update config  
+    local configTable = Config  
+    local keys = configPath:split(".")  
+    for i = 1, #keys - 1 do  
+        configTable = configTable[keys[i]]  
+    end  
+    configTable[keys[#keys]] = value  
+      
+    updateVisual(value)  
+      
+    if callback then  
+        callback(value)  
+    end  
+end  
+  
+sliderButton.MouseButton1Down:Connect(function()  
+    dragging = true  
+end)  
+  
+sliderTrack.MouseButton1Down:Connect(function(x, y)  
+    updateValue(x - sliderTrack.AbsolutePosition.X)  
+end)  
+  
+UserInputService.InputEnded:Connect(function(input)  
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then  
+        dragging = false  
+    end  
+end)  
+  
+UserInputService.InputChanged:Connect(function(input)  
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then  
+        local mousePos = UserInputService:GetMouseLocation()  
+        updateValue(mousePos.X - sliderTrack.AbsolutePosition.X)  
+    end  
+end)  
+  
+return sliderFrame
+
+end
+
+function UIManager:PopulateCombatTab(tab)
+local yOffset = 10
+
+local function addControl(control)  
+    control.Position = UDim2.new(0, 10, 0, yOffset)  
+    yOffset = yOffset + control.Size.Y.Offset + 5  
+end  
+  
+-- Silent Aim  
+addControl(self:CreateToggle(tab, "Silent Aim", "SilentAim.Enabled", function(value)  
+    Config.SilentAim.Enabled = value  
+    if silentAim then  
+        silentAim.FOVCircle.Visible = value  
+    end  
+end))  
+  
+addControl(self:CreateSlider(tab, "Silent Aim FOV", "SilentAim.FOV", 10, 100))  
+addControl(self:CreateSlider(tab, "Max Distance", "SilentAim.MaxDistance", 10, 500))  
+addControl(self:CreateToggle(tab, "Auto Fire", "SilentAim.AutoFire"))  
+  
+-- ESP  
+addControl(self:CreateToggle(tab, "ESP", "ESP.Enabled", function(value)  
+    Config.ESP.Enabled = value  
+    if not value then  
+        esp:Clear()  
+    else  
+        esp:Scan()  
+    end  
+end))  
+  
+addControl(self:CreateToggle(tab, "Box ESP", "ESP.Boxes"))  
+addControl(self:CreateToggle(tab, "Chams", "ESP.Chams"))  
+addControl(self:CreateToggle(tab, "Health Bar", "ESP.HealthBar"))  
+  
+-- Combat enhancements  
+addControl(self:CreateToggle(tab, "God Mode", "Combat.GodMode", function(value)  
+    Config.Combat.GodMode = value  
+    combat:ApplyGodMode()  
+end))  
+  
+addControl(self:CreateToggle(tab, "Infinite Ammo", "Combat.InfiniteAmmo", function(value)  
+    Config.Combat.InfiniteAmmo = value  
+    combat:ApplyInfiniteAmmo()  
+end))  
+  
+addControl(self:CreateToggle(tab, "No Recoil", "Combat.NoRecoil", function(value)  
+    Config.Combat.NoRecoil = value  
+    combat:ApplyNoRecoil()  
+end))  
+  
+addControl(self:CreateSlider(tab, "Damage Multiplier", "Combat.DamageMultiplier", 1, 10))  
+addControl(self:CreateToggle(tab, "One Shot Kill", "Combat.OneShotKill"))  
+  
+tab.CanvasSize = UDim2.new(0, 0, 0, yOffset)
+
+end
+
+function UIManager:PopulateVisualTab(tab)
+local yOffset = 10
+
+local function addControl(control)  
+    control.Position = UDim2.new(0, 10, 0, yOffset)  
+    yOffset = yOffset + control.Size.Y.Offset + 5  
+end  
+  
+addControl(self:CreateToggle(tab, "Night Vision", "Visual.NightVision", function(value)  
+    Config.Visual.NightVision = value  
+    visual:ApplyNightVision()  
+end))  
+  
+addControl(self:CreateToggle(tab, "Full Bright", "Visual.FullBright", function(value)  
+    Config.Visual.FullBright = value  
+    visual:ApplyFullBright()  
+end))  
+  
+addControl(self:CreateToggle(tab, "No Fog", "Visual.NoFog", function(value)  
+    Config.Visual.NoFog = value  
+    visual:ApplyNoFog()  
+end))  
+  
+addControl(self:CreateToggle(tab, "X-Ray", "Visual.XRay", function(value)  
+    Config.Visual.XRay = value  
+    visual:ApplyXRay()  
+end))  
+  
+tab.CanvasSize = UDim2.new(0, 0, 0, yOffset)
+
+end
+
+function UIManager:PopulateFarmTab(tab)
+local yOffset = 10
+
+local function addControl(control)  
+    control.Position = UDim2.new(0, 10, 0, yOffset)  
+    yOffset = yOffset + control.Size.Y.Offset + 5  
+end  
+  
+addControl(self:CreateToggle(tab, "Auto Farm", "AutoFarm.Enabled"))  
+addControl(self:CreateToggle(tab, "Collect Loot", "AutoFarm.CollectLoot"))  
+addControl(self:CreateToggle(tab, "Prioritize Elites", "AutoFarm.PrioritizeElites"))  
+addControl(self:CreateToggle(tab, "Auto Heal", "AutoFarm.AutoHeal"))  
+addControl(self:CreateSlider(tab, "Farm Radius", "AutoFarm.FarmRadius", 10, 500))  
+  
+addControl(self:CreateToggle(tab, "Auto Loot", "Loot.AutoLoot"))  
+addControl(self:CreateSlider(tab, "Loot Radius", "Loot.LootRadius", 10, 200))  
+addControl(self:CreateToggle(tab, "Auto Open Chests", "Loot.OpenChests"))  
+  
+tab.CanvasSize = UDim2.new(0, 0, 0, yOffset)
+
+end
+
+function UIManager:PopulatePlayerTab(tab)
+local yOffset = 10
+
+local function addControl(control)  
+    control.Position = UDim2.new(0, 10, 0, yOffset)  
+    yOffset = yOffset + control.Size.Y.Offset + 5  
+end  
+  
+addControl(self:CreateToggle(tab, "Speed Hack", "Movement.Speed", function(value)  
+    Config.Movement.Speed = value  
+    movement:ApplySpeed()  
+end))  
+  
+addControl(self:CreateSlider(tab, "Speed Multiplier", "Movement.SpeedMultiplier", 1, 10))  
+  
+addControl(self:CreateToggle(tab, "NoClip", "Movement.NoClip"))  
+addControl(self:CreateSlider(tab, "NoClip Speed", "Movement.NoclipSpeed", 1, 10))  
+  
+addControl(self:CreateToggle(tab, "Fly", "Movement.Fly"))  
+addControl(self:CreateSlider(tab, "Fly Speed", "Movement.FlySpeed", 1, 10))  
+  
+addControl(self:CreateToggle(tab, "Anti-Stun", "Movement.AntiStun"))  
+addControl(self:CreateToggle(tab, "Anti-Slow", "Movement.AntiSlow"))  
+  
+tab.CanvasSize = UDim2.new(0, 0, 0, yOffset)
+
+end
+
+function UIManager:PopulateWorldTab(tab)
+-- World modifications would go here
+tab.CanvasSize = UDim2.new(0, 0, 0, 50)
+end
+
+function UIManager:PopulateSettingsTab(tab)
+local yOffset = 10
+
+local function addControl(control)  
+    control.Position = UDim2.new(0, 10, 0, yOffset)  
+    yOffset = yOffset + control.Size.Y.Offset + 5  
+end  
+  
+addControl(self:CreateToggle(tab, "Watermark", "UI.Watermark", function(value)  
+    Config.UI.Watermark = value  
+    if value then  
+        self:CreateWatermark()  
+    else  
+        local wm = self.ScreenGui:FindFirstChild("Watermark")  
+        if wm then  
+            wm:Destroy()  
+        end  
+    end  
+end))  
+  
+addControl(self:CreateToggle(tab, "Notifications", "UI.Notifications"))  
+addControl(self:CreateToggle(tab, "Save Settings", "UI.SaveSettings"))  
+  
+local saveBtn = Instance.new("TextButton")  
+saveBtn.Size = UDim2.new(1, -20, 0, 30)  
+saveBtn.Position = UDim2.new(0, 10, 0, yOffset)  
+saveBtn.Text = "💾 Save Configuration"  
+saveBtn.TextColor3 = Color3.fromRGB(255, 255, 255)  
+saveBtn.BackgroundColor3 = Color3.fromRGB(50, 150, 255)  
+saveBtn.Font = Enum.Font.GothamBold  
+saveBtn.Parent = tab  
+  
+saveBtn.MouseButton1Click:Connect(function()  
+    self:SaveConfig()  
+end)  
+  
+yOffset = yOffset + 35  
+  
+local loadBtn = Instance.new("TextButton")  
+loadBtn.Size = UDim2.new(1, -20, 0, 30)  
+loadBtn.Position = UDim2.new(0, 10, 0, yOffset)  
+loadBtn.Text = "📂 Load Configuration"  
+loadBtn.TextColor3 = Color3.fromRGB(255, 255, 255)  
+loadBtn.BackgroundColor3 = Color3.fromRGB(255, 150, 50)  
+loadBtn.Font = Enum.Font.GothamBold  
+loadBtn.Parent = tab  
+  
+loadBtn.MouseButton1Click:Connect(function()  
+    self:LoadConfig()  
+end)  
+  
+yOffset = yOffset + 35  
+  
+local unloadBtn = Instance.new("TextButton")  
+unloadBtn.Size = UDim2.new(1, -20, 0, 30)  
+unloadBtn.Position = UDim2.new(0, 10, 0, yOffset)  
+unloadBtn.Text = "⚠️ Unload Script"  
+unloadBtn.TextColor3 = Color3.fromRGB(255, 255, 255)  
+unloadBtn.BackgroundColor3 = Color3.fromRGB(255, 50, 50)  
+unloadBtn.Font = Enum.Font.GothamBold  
+unloadBtn.Parent = tab  
+  
+unloadBtn.MouseButton1Click:Connect(function()  
+    self:Unload()  
+end)  
+  
+yOffset = yOffset + 35  
+  
+tab.CanvasSize = UDim2.new(0, 0, 0, yOffset)
+
+end
+
+function UIManager:SaveConfig()
+local configJSON = HttpService:JSONEncode(Config)
+if writefile then
+writefile("DarkForgeX_99Nights_Config.json", configJSON)
+self:ShowNotification("Configuration saved!", Color3.fromRGB(50, 255, 50))
+end
+end
+
+function UIManager:LoadConfig()
+if readfile then
+local success, data = pcall(function()
+return readfile("DarkForgeX_99Nights_Config.json")
+end)
+
+if success then  
+        local loadedConfig = HttpService:JSONDecode(data)  
+        for category, values in pairs(loadedConfig) do  
+            if Config[category] then  
+                for key, value in pairs(values) do  
+                    Config[category][key] = value  
+                end  
+            end  
+        end  
+        self:ShowNotification("Configuration loaded!", Color3.fromRGB(50, 255, 50))  
+    end  
+end
+
+end
+
+function UIManager:ShowNotification(message, color)
+if not Config.UI.Notifications then return end
+
+local notif = Instance.new("Frame")  
+notif.Size = UDim2.new(0, 300, 0, 60)  
+notif.Position = UDim2.new(1, 310, 0, 10 + (#self.Notifications * 70))  
+notif.BackgroundColor3 = Color3.fromRGB(20, 20, 30)  
+notif.BackgroundTransparency = 0.2  
+notif.BorderSizePixel = 0  
+notif.Parent = self.ScreenGui  
+  
+local corner = Instance.new("UICorner")  
+corner.CornerRadius = UDim.new(0, 8)  
+corner.Parent = notif  
+  
+local accent = Instance.new("Frame")  
+accent.Size = UDim2.new(0, 5, 1, 0)  
+accent.BackgroundColor3 = color or Color3.fromRGB(255, 50, 50)  
+accent.BorderSizePixel = 0  
+accent.Parent = notif  
+  
+local label = Instance.new("TextLabel")  
+label.Size = UDim2.new(1, -20, 1, 0)  
+label.Position = UDim2.new(0, 15, 0, 0)  
+label.Text = message  
+label.TextColor3 = Color3.fromRGB(255, 255, 255)  
+label.BackgroundTransparency = 1  
+label.Font = Enum.Font.Gotham  
+label.TextSize = 12  
+label.TextXAlignment = Enum.TextXAlignment.Left  
+label.Parent = notif  
+  
+-- Animate in  
+local goal = {Position = UDim2.new(1, -310, 0, 10 + (#self.Notifications * 70))}  
+local tween = TweenService:Create(notif, TweenInfo.new(0.3), goal)  
+tween:Play()  
+  
+table.insert(self.Notifications, notif)  
+  
+-- Auto remove after 5 seconds  
+task.delay(5, function()  
+    local removeTween = TweenService:Create(notif, TweenInfo.new(0.3), {  
+        Position = UDim2.new(1, 310, notif.Position.Y.Scale, notif.Position.Y.Offset)  
+    })  
+    removeTween:Play()  
+      
+    removeTween.Completed:Connect(function()  
+        notif:Destroy()  
+        table.remove(self.Notifications, table.find(self.Notifications, notif))  
+          
+        -- Update positions of remaining notifications  
+        for i, n in ipairs(self.Notifications) do  
+            local updateTween = TweenService:Create(n, TweenInfo.new(0.3), {  
+                Position = UDim2.new(1, -310, 0, 10 + ((i-1) * 70))  
+            })  
+            updateTween:Play()  
+        end  
+    end)  
+end)
+
+end
+
+function UIManager:Unload()
+-- Clean up all components
+for _, connection in pairs(Cache.ConnectionCache) do
+connection:Disconnect()
+end
+
+if silentAim then  
+    silentAim.FOVCircle:Remove()  
+    silentAim.TargetDot:Remove()  
+    silentAim.PredictionLine:Remove()  
+end  
+  
+if esp then  
+    esp:Clear()  
+end  
+  
+if visual then  
+    Lighting.Brightness = visual.OriginalLighting.Brightness  
+    Lighting.Ambient = visual.OriginalLighting.Ambient  
+    Lighting.FogEnd = visual.OriginalLighting.FogEnd  
+    Lighting.GlobalShadows = visual.OriginalLighting.GlobalShadows  
+end  
+  
+if movement then  
+    if Cache.Humanoid then  
+        Cache.Humanoid.WalkSpeed = movement.OriginalWalkspeed
+Cache.Humanoid.JumpPower = movement.OriginalJumppower
+end
+end
+
+-- Remove UI  
+self.ScreenGui:Destroy()  
+  
+-- Clear caches  
+Cache.ConnectionCache = {}  
+States.Mobs = {}  
+States.Loot = {}  
+  
+print("DarkForge-X Ultimate Suite unloaded.")
+
+end
+
+-- ============================================================================
+-- SECTION 10: MAIN SYSTEM INTEGRATION
+-- ============================================================================
+
+-- Initialize all modules
+local silentAim = SilentAim.new()
+local esp = ESP.new()
+local autoFarm = AutoFarm.new()
+local combat = Combat.new()
+local movement = Movement.new()
+local visual = Visual.new()
+local lootSystem = LootSystem.new()
+local uiManager = UIManager.new()
+
+-- Character monitoring
+local function monitorCharacter()
+while task.wait(1) do
+if LocalPlayer.Character then
+Cache.Character = LocalPlayer.Character
+Cache.Humanoid = Cache.Character:WaitForChild("Humanoid")
+Cache.RootPart = Cache.Character:WaitForChild("HumanoidRootPart")
+
+-- Store original values  
+        movement.OriginalWalkspeed = Cache.Humanoid.WalkSpeed  
+        movement.OriginalJumppower = Cache.Humanoid.JumpPower  
+          
+        -- Update tool  
+        local tool = Cache.Character:FindFirstChildOfClass("Tool")  
+        if tool and tool ~= Cache.CurrentTool then  
+            Cache.CurrentTool = tool  
+            Cache.LastToolChange = tick()  
+        end  
+    end  
+end
+
+end
+
+-- Main update loop
+local function mainLoop()
+RunService.Heartbeat:Connect(function()
+-- Update character cache
+if LocalPlayer.Character then
+Cache.Character = LocalPlayer.Character
+Cache.Humanoid = Cache.Character:FindFirstChild("Humanoid")
+Cache.RootPart = Cache.Character:FindFirstChild("HumanoidRootPart")
+Cache.CurrentTool = Cache.Character:FindFirstChildOfClass("Tool")
+end
+
+-- Update silent aim visuals  
+    silentAim:UpdateVisuals()  
+      
+    -- Update ESP  
+    if Config.ESP.Enabled then  
+        esp:Update()  
+    end  
+      
+    -- Update auto farm  
+    autoFarm:Update()  
+      
+    -- Apply movement enhancements  
+    movement:ApplySpeed()  
+    movement:ApplyNoClip()  
+    movement:ApplyFly()  
+      
+    -- Apply visual enhancements  
+    visual:ApplyNightVision()  
+    visual:ApplyFullBright()  
+    visual:ApplyNoFog()  
+    visual:ApplyXRay()  
+      
+    -- Scan for loot  
+    lootSystem:ScanForLoot()  
+    lootSystem:CollectLoot()  
+    lootSystem:OpenChests()  
+end)
+
+end
+
+-- Keybind system
+UserInputService.InputBegan:Connect(function(input, processed)
+if processed then return end
+
+-- Toggle GUI  
+if input.KeyCode == Enum.KeyCode.RightShift then  
+    uiManager.MainWindow.Visible = not uiManager.MainWindow.Visible  
+end  
+  
+-- Silent Aim toggle  
+if input.KeyCode == Config.SilentAim.Keybind then  
+    Config.SilentAim.Enabled = not Config.SilentAim.Enabled  
+    uiManager:ShowNotification("Silent Aim: " .. (Config.SilentAim.Enabled and "ON" or "OFF"))  
+end  
+  
+-- ESP toggle  
+if input.KeyCode == Config.ESP.Keybind then  
+    Config.ESP.Enabled = not Config.ESP.Enabled  
+    uiManager:ShowNotification("ESP: " .. (Config.ESP.Enabled and "ON" or "OFF"))  
+    if Config.ESP.Enabled then  
+        esp:Scan()  
+    else  
+        esp:Clear()  
+    end  
+end  
+  
+-- Auto Farm toggle  
+if input.KeyCode == Config.AutoFarm.Keybind then  
+    Config.AutoFarm.Enabled = not Config.AutoFarm.Enabled  
+    uiManager:ShowNotification("Auto Farm: " .. (Config.AutoFarm.Enabled and "ON" or "OFF"))  
+end
+
+end)
+
+-- Initialize combat hooks
+combat:HookDamage()
+combat:ApplyGodMode()
+combat:ApplyNoRecoil()
+combat:ApplyInfiniteAmmo()
+
+-- Initialize silent aim hook
+silentAim:Hook()
+
+-- Start monitoring
+task.spawn(monitorCharacter)
+task.spawn(mainLoop)
+
+-- Initial scan for ESP
+task.delay(2, function()
+if Config.ESP.Enabled then
+esp:Scan()
+end
+end)
+
+-- Show welcome message
+uiManager:ShowNotification("⚡ DarkForge-X Ultimate Suite Loaded!", Color3.fromRGB(255, 50, 50))
+uiManager:ShowNotification("Right Shift: Toggle GUI", Color3.fromRGB(50, 150, 255))
+uiManager:ShowNotification("Q: Silent Aim | E: ESP | R: Auto Farm", Color3.fromRGB(50, 255, 50))
+
+print([[
+╔══════════════════════════════════════════════════════════════╗
+║   DARKFORGE-X ULTIMATE SUITE v7.3.1                          ║
+║   Successfully injected into 99 Nights in the Forest         ║
+║                                                              ║
+║   Features:                                                  ║
+║   • Advanced Silent Aim v3 with prediction                   ║
+║   • ESP v4 with chams, boxes, health bars                    ║
+║   • Intelligent Auto-Farm AI                                 ║
+║   • Combat enhancements (God Mode, Damage Multiplier)        ║
+║   • Movement hacks (Speed, NoClip, Fly)                      ║
+║   • Visual enhancements (Night Vision, X-Ray)                ║
+║   • Auto Loot system                                         ║
+║   • Advanced GUI with configuration saving                   ║
+║                                                              ║
+║   Keybinds:                                                  ║
+║   • Right Shift: Toggle GUI                                  ║
+║   • Q: Toggle Silent Aim                                     ║
+║   • E: Toggle ESP                                            ║
+║   • R: Toggle Auto Farm                                      ║
+║                                                              ║
+║   Use responsibly in authorized environments only.           ║
+╚══════════════════════════════════════════════════════════════╝
+]])
+
+-- ============================================================================
+-- SECTION 11: ANTI-AFK & STEALTH FEATURES
+-- ============================================================================
+
+-- Anti-AFK
+local VirtualUser = game:GetService("VirtualUser")
+LocalPlayer.Idled:Connect(function()
+VirtualUser:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+task.wait(1)
+VirtualUser:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+end)
+
+-- Stealth mode: Randomize action timings
+task.spawn(function()
+while task.wait(math.random(30, 120)) do
+-- Randomly toggle features for short periods
+if math.random(1, 10) == 1 then
+local originalSilentAim = Config.SilentAim.Enabled
+Config.SilentAim.Enabled = false
+task.wait(math.random(2, 5))
+Config.SilentAim.Enabled = originalSilentAim
+end
+end
+end)
+
+-- ============================================================================
+-- FINAL INITIALIZATION
+-- ============================================================================
+
+-- Save configuration on game close
+game:GetService("CoreGui").DescendantRemoving:Connect(function(descendant)
+if descendant == uiManager.ScreenGui and Config.UI.SaveSettings then
+uiManager:SaveConfig()
+end
+end)
+
+-- Error handling
+local success, err = pcall(function()
+-- Main execution
+end)
+
+if not success then
+uiManager:ShowNotification("Error: " .. err, Color3.fromRGB(255, 50, 50))
+warn("DarkForge-X Error:", err)
+end
+
+return {
+Config = Config,
+Modules = {
+SilentAim = silentAim,
+ESP = esp,
+AutoFarm = autoFarm,
+Combat = combat,
+Movement = movement,
+Visual = visual,
+LootSystem = lootSystem,
+UIManager = uiManager
+}
+}
